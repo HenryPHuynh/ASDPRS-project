@@ -1,0 +1,375 @@
+import React, { useState, useEffect } from "react";
+import { useLocation, useParams } from "react-router-dom";
+import { Search, Users, Trash2, Plus } from "lucide-react";
+import { Input, Table } from "antd";
+import { motion } from "framer-motion";
+import { getCurrentAccount } from "../../utils/accountUtils";
+import {
+  getStudentsInCourse,
+  removeStudentFromCourse,
+  addStudentToCourse,
+} from "../../service/courseService";
+import { getCourseInstanceById } from "../../service/courseInstanceService";
+import { toast } from "react-toastify";
+import AddStudentModal from "../../component/Student/AddStudentModal.jsx";
+import DeleteStudentModal from "../../component/Student/DeleteStudentModal.jsx";
+
+const InstructorManageClass = () => {
+  const currentUser = getCurrentAccount();
+  const location = useLocation();
+  const params = useParams();
+  const [searchTerm, setSearchTerm] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [courseInfo, setCourseInfo] = useState(null);
+  const [courseInstanceData, setCourseInstanceData] = useState(null);
+  const [students, setStudents] = useState([]);
+  const [deleting, setDeleting] = useState(false);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [studentCode, setStudentCode] = useState("");
+  const [modalError, setModalError] = useState("");
+  const [addingStudent, setAddingStudent] = useState(false);
+  const [confirmDeleteModal, setConfirmDeleteModal] = useState(false);
+  const [studentToDelete, setStudentToDelete] = useState(null);
+
+  const courseInstanceId = params.courseInstanceId || location?.state?.courseInstanceId || sessionStorage.getItem("currentCourseInstanceId");
+
+  const bgColors = [
+    "bg-blue-100 text-blue-800",
+    "bg-yellow-100 text-yellow-800",
+    "bg-green-100 text-green-800",
+    "bg-purple-100 text-purple-800",
+    "bg-red-100 text-red-800",
+    "bg-indigo-100 text-indigo-800",
+  ];
+
+  const fetchCourseInstanceData = async () => {
+    try {
+      const response = await getCourseInstanceById(courseInstanceId);
+      console.log("Course Instance API Response:", response);
+      // API might return { data: {...} } or directly the data
+      const data = response.data || response;
+      console.log("Course Instance Data:", data);
+      setCourseInstanceData(data);
+      setCourseInfo({
+        courseCode: data.courseCode,
+        className: data.sectionCode,
+      });
+    } catch (error) {
+      console.error("Failed to fetch course instance data:", error);
+    }
+  };
+
+  useEffect(() => {
+    const fetchStudents = async () => {
+      if (!courseInstanceId) {
+        setLoading(false);
+        return;
+      }
+      try {
+        setLoading(true);
+        const response = await getStudentsInCourse(courseInstanceId);
+
+        const mappedStudents = response.map((student, index) => ({
+          id: student.studentName
+            ? student.studentName.substring(0, 2).toUpperCase()
+            : "ST",
+          code: student.studentCode,
+          name: student.studentName,
+          email: student.studentEmail,
+          bgColor: bgColors[index % bgColors.length],
+          enrolledAt: student.enrolledAt,
+          courseStudentId: student.courseStudentId,
+          userId: student.userId,
+          courseInstanceId: student.courseInstanceId,
+        }));
+
+        setStudents(mappedStudents);
+
+        if (response.length > 0) {
+          const apiId = String(response[0].courseInstanceId);
+          try {
+            sessionStorage.setItem("currentCourseInstanceId", apiId);
+          } catch (e) {
+            /* ignore */
+          }
+          if (apiId !== String(courseInstanceId)) {
+            setCourseInstanceId(apiId);
+          }
+        }
+        
+        // Fetch course instance data separately
+        await fetchCourseInstanceData();
+      } catch (error) {
+        console.error("Failed to fetch students:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchStudents();
+  }, [courseInstanceId]);
+
+  const filteredStudents = students.filter((student) => {
+    return (
+      student.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      student.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      student.email.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+  });
+
+  const columns = [
+    {
+      title: 'Image',
+      dataIndex: 'id',
+      key: 'id',
+      width: '10%',
+      render: (id, record) => (
+        <div
+          className={`w-10 h-10 ${record.bgColor} rounded-full flex items-center justify-center font-semibold`}
+        >
+          {id}
+        </div>
+      ),
+    },
+    {
+      title: 'Student Code',
+      dataIndex: 'code',
+      key: 'code',
+      width: '20%',
+      render: (code) => (
+        <div className="font-medium text-gray-900">{code}</div>
+      ),
+    },
+    {
+      title: 'Full Name',
+      dataIndex: 'name',
+      key: 'name',
+      width: '25%',
+      render: (name) => (
+        <div className="text-gray-900">{name}</div>
+      ),
+    },
+    {
+      title: 'Email',
+      dataIndex: 'email',
+      key: 'email',
+      width: '30%',
+      render: (email) => (
+        <div className="text-gray-600">{email}</div>
+      ),
+    },
+    {
+      title: 'Action',
+      key: 'action',
+      width: '15%',
+      render: (_, record) => (
+        <button
+          className="text-red-500 hover:text-red-700 disabled:opacity-50"
+          onClick={() => handleDeleteClick(record)}
+          disabled={deleting}
+        >
+          <Trash2 className="w-5 h-5" />
+        </button>
+      ),
+    },
+  ];
+
+  const handleAddStudent = async (e) => {
+    e.preventDefault();
+    setModalError("");
+
+    if (!studentCode.trim()) {
+      setModalError("Please enter a student code");
+      return;
+    }
+
+    try {
+      setAddingStudent(true);
+      await addStudentToCourse(
+        courseInstanceId,
+        studentCode.trim(),
+        currentUser.id
+      );
+
+      const response = await getStudentsInCourse(courseInstanceId);
+      const mappedStudents = response.map((student, index) => ({
+        id: student.studentName
+          ? student.studentName.substring(0, 2).toUpperCase()
+          : "ST",
+        code: student.studentCode,
+        name: student.studentName,
+        email: student.studentEmail,
+        bgColor: bgColors[index % bgColors.length],
+        enrolledAt: student.enrolledAt,
+        courseStudentId: student.courseStudentId,
+        userId: student.userId,
+        courseInstanceId: student.courseInstanceId,
+      }));
+      setStudents(mappedStudents);
+
+      setStudentCode("");
+      setIsAddModalOpen(false);
+      toast.success("Student added successfully!");
+    } catch (error) {
+      console.error("Failed to add student:", error);
+      toast.error(
+        error?.response?.data?.message ||
+          error?.response?.data?.error ||
+          "Failed to add student. Please try again."
+      );
+    } finally {
+      setAddingStudent(false);
+    }
+  };
+
+  const handleDeleteClick = (student) => {
+    setStudentToDelete(student);
+    setConfirmDeleteModal(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!studentToDelete) return;
+
+    try {
+      setDeleting(true);
+      await removeStudentFromCourse(
+        studentToDelete.userId,
+        studentToDelete.courseInstanceId,
+        studentToDelete.courseStudentId
+      );
+      setStudents(
+        students.filter(
+          (s) => s.courseStudentId !== studentToDelete.courseStudentId
+        )
+      );
+      setConfirmDeleteModal(false);
+      setStudentToDelete(null);
+      toast.success("Student removed successfully!");
+    } catch (error) {
+      console.error("Failed to remove student:", error);
+      toast.error(
+        error?.response?.data?.message ||
+          error?.response?.data?.error ||
+          "Failed to delete student. Please try again."
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleCancelDelete = () => {
+    setConfirmDeleteModal(false);
+    setStudentToDelete(null);
+  };
+
+  if (!courseInstanceId) {
+    return (
+      <div className="p-4 text-red-500">
+        Invalid class ID. Please navigate from the class list.
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <motion.div
+        initial={{ opacity: 0, y: -20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5 }}
+        className="flex justify-between items-center mb-6"
+      >
+        <div>
+          <h2 className="text-2xl font-bold text-gray-900">Student List</h2>
+          <div className="flex items-center mt-2 space-x-4">
+            <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-medium">
+              Course: {courseInstanceData?.courseCode || "N/A"}
+            </span>
+            <span className="bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm font-medium">
+              Class: {courseInstanceData?.sectionCode || "N/A"}
+            </span>
+            <span className="text-gray-500 text-sm flex items-center">
+              <Users className="w-4 h-4 mr-1" />
+              {students.length} students
+            </span>
+          </div>
+        </div>
+
+        <div className="flex gap-3 items-center">
+          <button
+            onClick={() => setIsAddModalOpen(true)}
+            className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            Add Student
+          </button>
+
+          <Input
+            placeholder="Search students..."
+            prefix={<Search className="w-5 h-5 text-gray-400" />}
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            size="large"
+            className="w-80"
+            style={{
+              borderRadius: '8px',
+              fontSize: '16px',
+            }}
+          />
+        </div>
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.1 }}
+      >
+        <Table
+        columns={columns}
+        dataSource={filteredStudents}
+        rowKey="code"
+        loading={loading}
+        pagination={false}
+        locale={{
+          emptyText: (
+            <div className="text-center py-12">
+              <div className="text-gray-400 mb-4">
+                <Search size={48} className="mx-auto" />
+              </div>
+              <h3 className="text-lg font-medium text-gray-600 mb-2">
+                No results found
+              </h3>
+              <p className="text-gray-500">
+                Try adjusting your search keywords
+              </p>
+            </div>
+          ),
+        }}
+          className="bg-white rounded-lg shadow-sm"
+        />
+      </motion.div>
+
+      <AddStudentModal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        onSubmit={handleAddStudent}
+        studentCode={studentCode}
+        setStudentCode={setStudentCode}
+        modalError={modalError}
+        setModalError={setModalError}
+        addingStudent={addingStudent}
+        courseInfo={courseInfo}
+      />
+
+      <DeleteStudentModal
+        isOpen={confirmDeleteModal}
+        onClose={handleCancelDelete}
+        onConfirm={handleConfirmDelete}
+        student={studentToDelete}
+        deleting={deleting}
+        courseInfo={courseInfo}
+      />
+    </div>
+  );
+};
+
+export default InstructorManageClass;

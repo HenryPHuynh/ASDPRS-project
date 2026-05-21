@@ -1,0 +1,16 @@
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace Service.RequestAndResponse.Request.Course
+{
+    public class CreateCourseRequest
+    {
+        [Required]
+        [StringLength(20)]
+        public string CourseCode { get; set; }
+        [Required]
+        [StringLength(100)]
+        public string CourseName { get; set; }
+        [Required]
+        public bool IsActive { get; set; } = true;
+    }
+}
